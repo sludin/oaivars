@@ -34,20 +34,21 @@ Vars.get = async ( { id } ) => {
     columns = [ 'var_id', 'ord', 'value', 'n', 'percent', 'cumulative_n', 'cumulative_p' ];
     table = 'vals';
   }
-  else {
+  else if ( oaivar.type != 0 ) {
     info( `Unknown type of var record: ${oaivar.type}. id = ${oaivar.id}`, 'ERROR' );
     return { count: 0, var: oaivar }
   }
 
 
   
-  query = async () => db(table).select( columns ).where( { 'var_id': id } )
-
-
-  rows = await exec( query )
-  if ( rows.length > 0 ) {
+  // Type 0 has no numbers, such as a staff ID.
+  if ( table !== undefined ) {
+    query = async () => db(table).select( columns ).where( { 'var_id': id } )
+    rows = await exec( query )
+    if ( rows.length > 0 ) {
       oaivar.data = rows;
-  }      
+    }
+  }
 
   columns = [ 'var_id', 'ord', 'cat', 'subcat' ];
   table = 'categories'

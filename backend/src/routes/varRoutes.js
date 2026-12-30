@@ -20,7 +20,7 @@ router.cerberus = {
 router.get( '/:id', async function (req, res) {
 
   const id = parseInt( req.params.id, 10 );
-  if ( Number.isNaN( id ) || id <= 0 ) {
+  if ( Number.isNaN( id ) || id < 0 ) {
     return Response.error( res, 'Invalid id', 400 )
   }
   

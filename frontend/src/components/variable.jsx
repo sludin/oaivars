@@ -200,13 +200,13 @@ const Variable = ( {id} ) => {
           /> 
 
 	        {
-            loading ? <div></div> :
+            loading || !variable.data ? <div></div> :
               variable.type == 1 ? <Dates data={variable.data}/> :
                 variable.type == 2 ? <Nums data={variable.data}/> :
                   <Values data={variable.data}/> 
           }
           
-          { loading ? <div></div> : <Categories cats={variable.categories}/> }
+          { loading || !variable.categories ? <div></div> : <Categories cats={variable.categories}/> }
 
         </div>
       }
