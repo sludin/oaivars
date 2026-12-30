@@ -1,0 +1,16 @@
+.vscode
+.#*
+*~
+.DS_Store
+*.db
+
+# Never in git: data, accounts, passwords and keys.
+*.db*
+*.sqlite*
+*.csv
+*.pdf
+pdf_data.txt
+.env*
+*.pem
+*.key
+*.crt
