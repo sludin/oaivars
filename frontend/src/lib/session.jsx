@@ -1,11 +1,6 @@
 import { useEffect, useState, useContext } from 'react'
-import Cookies from 'universal-cookie';
 import API from './api.js'
 import UserContext from '../contexts/usercontext'
-
-const cookies = new Cookies();
-
-const sessionCookieName = 'OAIVARS_SESSION'
 
 
 const useSession = () => {
@@ -14,7 +9,6 @@ const useSession = () => {
 
   const { state, dispatch } = useContext(UserContext)
 
-  const sessionCookie = cookies.get( sessionCookieName )
 
 
   useEffect( () => {
@@ -30,6 +24,9 @@ const useSession = () => {
           if ( resp.ok && resp.data.isLoggedIn ) {
             dispatch( { type: 'UPDATE_USER', user: { isLoggedIn: true, email: resp.data.email, id: resp.data.id } } )
           }
+          else if ( resp.data?.expired ) {
+            window.dispatchEvent( new CustomEvent( 'needs-session', { detail: 'expired' } ) )
+          }
           else {
             dispatch( { type: 'UPDATE_USER', user: { isLoggedIn: false  } } )
           }
@@ -37,7 +34,7 @@ const useSession = () => {
         });
     }
 
-  }, [sessionCookie] )
+  }, [ dispatch ] )
 
   return state.user;
   

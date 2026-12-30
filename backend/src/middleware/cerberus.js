@@ -98,9 +98,17 @@ const handleGateway = ( router, layer, wrapfn, req, res, next ) => {
 
 const handleSessionCheck = ( _router, _layer, config, req, res, _next ) => {
 
+  const { problem, type } = req.session
+  if ( problem && !config.withoutCookie ) {
+    info( `No session for ${req.originalUrl} (${problem})`, 'WARN' )
+    return Response.needsSession( res, problem === 'expired' ? 'expired' : 'none' )
+  }
+
   if ( ! config.reqType.includes( req.session.type ) ) {
     info( `Unauthorized API access to ${req.originalUrl} (${req.session.type}/${req.session.email})`, 'ERROR' )
-    return Response.unauthorized( res );
+    return type === 'guest' && config.reqType.includes( 'user' )
+      ? Response.needsSession( res, 'login' )
+      : Response.unauthorized( res );
   }
   else {
     info( `Authorized access to ${req.originalUrl} for user ${req.session.type}/${req.session.email}`, 'INFO' )

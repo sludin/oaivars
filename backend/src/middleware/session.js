@@ -1,44 +1,27 @@
 import Cookies from 'universal-cookie'
-import { encryptSession, decryptSession } from '../lib/session.js'
+import { readSession, setGuest } from '../lib/session.js'
 import { infoLogger as info } from '../lib/logger.js'
 import Response from '../lib/response.js'
 
-const defaultSession = { email: "guest", id: 0,  isLoggedIn: false, type: "default" }
-const noSession      = { email: "none",  id: -1, isLoggedIn: false, type: "none" }
-
-const sessionCookieName = process.env.SESSION_COOKIE_NAME
-
-export { defaultSession }
-
 export default ( cookieName ) => {
 
-  return ( req, res, next ) => {
-    let session = undefined;
-
+  return async ( req, res, next ) => {
     try {
-      const cookies = new Cookies( req.headers.cookie )
-      if ( cookies ) {
-        const sessionCookie = cookies.get( cookieName )
-
-        if ( sessionCookie ) {
-            session = decryptSession( sessionCookie )
-        }
-      }
+      const cookie = new Cookies( req.headers.cookie ).get( cookieName, { doNotParse: true } )
+      req.session = await readSession( cookie )
     }
     catch( error ) {
-      info( 'Error occured getting session cookie', 'WARNING' )
-      info( error, 'ERROR' )
+      info( `Error reading the session: ${error}`, 'ERROR' )
+      return Response.error( res, 'Error reading the session', 500 )
     }
 
-    if ( session == undefined ) {
-      session = noSession;
+    if ( req.session.problem ) {
+      setGuest( res )
+    }
+    if ( req.session.problem === 'invalid' ) {
+      info( `Session cookie not made by this program, from ${req.clientip}`, 'WARN' )
     }
 
-
-
-    req.session = session
-      
-    next();
-      
+    next()
   }
 }

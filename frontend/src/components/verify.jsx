@@ -21,7 +21,7 @@ const Verify = props => {
         }
         else {
           setStatus( `Email Verification Failed: ${resp.error}`)
-          navigate( '/verified_failed' )
+          navigate( '/verify_failed' )
         }
       }, () => { console.log( "rejected" ); setStatus( "Verification Failed") } )
     }

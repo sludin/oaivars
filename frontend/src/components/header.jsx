@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom'
 import API from '../lib/api';
 import ShuttleControl from './shuttlecontrol'
@@ -25,11 +25,11 @@ const Header = ({ className = '' }) => {
       .then( (resp) => {
         if ( resp.ok ) {
           search.dispatch( { tyoe: 'UPDATE_VARS', value: [] } );
-          user.dispatch( { type: 'UPDATE_USER', user: { isLoggedIn: false  } } )
+          user.dispatch( { type: 'UPDATE_USER', user: { isLoggedIn: false, notice: undefined } } )
         }
         else {
           search.dispatch( { tyoe: 'UPDATE_VARS', value: [] } );
-          user.dispatch( { type: 'UPDATE_USER', user: { isLoggedIn: false  } } )
+          user.dispatch( { type: 'UPDATE_USER', user: { isLoggedIn: false, notice: undefined } } )
           console.log( "Logout failed" )
         }
       })
@@ -50,12 +50,27 @@ const Header = ({ className = '' }) => {
   
   const session = useSession();
   
-  const {isShowing: loginIsShowing,    toggle: loginToggle} = useModal();
-  const {isShowing: caIsShowing,       toggle: caToggle}    = useModal();
+  const {isShowing: loginIsShowing,    toggle: loginToggle, close: loginClose} = useModal();
+  const {isShowing: caIsShowing,       toggle: caToggle, close: caClose}    = useModal();
   const {isShowing: acIsShowing,       toggle: acToggle}    = useModal();
-  const {isShowing: forgotPWIsShowing, toggle: fpwToggle}   = useModal();
+  const {isShowing: forgotPWIsShowing, toggle: fpwToggle, close: fpwClose}   = useModal();
 
   let navigate = useNavigate();
+
+  // The program doesn't know this visitor, or not anymore. Links from emails work without a session.
+  useEffect( () => {
+    const toIndex = ( { detail } ) => {
+      const notice = detail === 'expired' ? 'Your session has expired. Please log in again.' : 'Please log in to continue.'
+      user.dispatch( { type: 'UPDATE_USER', user: { isLoggedIn: false, notice } } )
+      if ( /^\/(verify|reset)\//.test( window.location.pathname ) ) return
+      loginClose()
+      caClose()
+      fpwClose()
+      navigate( '/' )
+    }
+    window.addEventListener( 'needs-session', toIndex )
+    return () => window.removeEventListener( 'needs-session', toIndex )
+  } )
   
   const createAccount = () => {
     loginToggle();

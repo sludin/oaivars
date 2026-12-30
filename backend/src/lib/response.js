@@ -30,6 +30,12 @@ class Response
     return this.error( res, "Unauthorized", 403 );
   }
 
+  // The page goes to the index when it sees `session`: 'none', 'expired' or 'login'.
+  needsSession( res, session )
+  {
+    return res.status( session === 'login' ? 403 : 401 ).json( { error: "Unauthorized", session } );
+  }
+
   notFound( res )
   {
     return this.error( res, "Not Found", 404 );

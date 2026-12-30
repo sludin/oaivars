@@ -10,6 +10,7 @@ const useModal = () => {
   return {
     isShowing,
     toggle,
+    close: () => setIsShowing(false),
   }
 };
 

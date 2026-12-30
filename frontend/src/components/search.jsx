@@ -129,6 +129,10 @@ const Search = () => {
   };
 
   useEffect( () => {
+    if ( !session.isLoggedIn ) setOpen(false);
+  }, [session.isLoggedIn] )
+
+  useEffect( () => {
     filterVariables();
   }, [search.state.term, search.state.offset, search.state.limit, search.state.vars, search.state.orderBy, search.state.orderDir] )
     
@@ -216,7 +220,7 @@ const Search = () => {
           </div> :
           <div className="p-6 flex w-full flex-row justify-center">
             <span className="grow"></span>
-            <span className="grow-0">Log in to access</span>
+            <span className="grow-0">{ session.notice ?? 'Log in to access' }</span>
             <span className="grow"></span>
           </div>
 

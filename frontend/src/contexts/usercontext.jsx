@@ -15,7 +15,8 @@ const ACTIONS= {
 const reducer = (state, action) => {
   switch (action.type) {
     case ACTIONS.UPDATE_USER:
-      return { ...state, user: action.user }
+      // The notice stays until someone logs out or it's replaced: the index asks for the session again.
+      return { ...state, user: { notice: state.user.notice, ...action.user } }
     default:
       return state;
   }

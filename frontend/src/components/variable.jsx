@@ -149,7 +149,7 @@ const Categories = ( {cats} ) => {
 const Variable = ( {id} ) => {
   //  const { id } = useParams();
 
-  const [ variable, setVar ] = useState( {} );
+  const [ variable, setVar ] = useState();
   const [ loading, setLoading ] = useState( true );
 
     
@@ -159,9 +159,7 @@ const Variable = ( {id} ) => {
 
       
       
-	    if ( resp.ok ) {
-        setVar( resp.data.var )
-	    }
+      setVar( resp.ok ? resp.data.var : undefined )
 
       setLoading( false );
 	  }
@@ -170,16 +168,20 @@ const Variable = ( {id} ) => {
   }, [id] )
 
 
+  if ( !loading && !variable ) {
+    return <p>This variable can&apos;t be shown.</p>
+  }
+
   const columns = [
     { key:'key',   heading: 'Key'    },
     { key:'value', heading: 'Value'  },
   ]
 
   const d = [
-    { 'key': 'Name', 'value': variable.name },
-    { 'key': 'Dataset', 'value': variable.dataset },
-    { 'key': 'Heading', 'value': variable.heading },
-    { 'key': 'Label', 'value': variable.label }
+    { 'key': 'Name', 'value': variable?.name },
+    { 'key': 'Dataset', 'value': variable?.dataset },
+    { 'key': 'Heading', 'value': variable?.heading },
+    { 'key': 'Label', 'value': variable?.label }
   ]
   
   return (

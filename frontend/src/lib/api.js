@@ -20,7 +20,7 @@ const parseJSONSafe = async ( response ) => {
 
   try {
     const json = await response.json()
-    return { data: json.data, error: json.error }
+    return { data: json.data, error: json.error, session: json.session }
   }
   catch {
     return { data: undefined, error: 'Invalid JSON response' }
@@ -44,6 +44,10 @@ class API
 
       if ( parsed.data?.redirect != undefined ) {
         window.location.href = parsed.data.redirect
+      }
+
+      if ( parsed.session != undefined ) {
+        window.dispatchEvent( new CustomEvent( 'needs-session', { detail: parsed.session } ) )
       }
 
       return { ok: response.ok, data: parsed.data, error: parsed.error, response }

@@ -3,15 +3,11 @@ import express from 'express';
 const router = express.Router();
 import crypto from 'crypto'
 import Response from '../lib/response.js'
-import { encryptSession } from '../lib/session.js'
+import { startSession, endSession } from '../lib/session.js'
 import { infoLogger as info } from '../lib/logger.js'
-import { defaultSession } from '../middleware/session.js';
 import User from '../models/user.js'
 //import { createAssessment } from '../lib/recaptcha.js'
 
-const sessionCookieName = process.env.SESSION_COOKIE_NAME
-const cookieSecure = process.env.COOKIE_SECURE === '1' || process.env.NODE_ENV === 'production'
-const cookieOptions = { sameSite: 'strict', httpOnly: true, secure: cookieSecure, path: '/' }
 const pbkdf2Iterations = parseInt( process.env.PBKDF2_ITERATIONS || '600000', 10 )
 const legacyIterationCandidates = Array.from(
   new Set(
@@ -66,9 +62,9 @@ const verifyPasswordHash = ( password, pwhash ) => {
 router.cerberus = {
   name: 'session',
   routes: {
-    '/':       { rateLimit: { perMinute: 60 }, session: { reqType: [ "none", "user", "default", "unverified" ] } },
-    '/logout': { rateLimit: { perMinute: 60 },  session: { reqType: [ "user" ] } },
-    '/login':  { rateLimit: { perMinute: 10 },  session: { reqType: [ "none", "default", "unverified" ] } }
+    '/':       { rateLimit: { perMinute: 60 }, session: { reqType: [ "guest", "user", "unverified" ], withoutCookie: true } },
+    '/logout': { rateLimit: { perMinute: 60 }, session: { reqType: [ "guest", "user", "unverified" ], withoutCookie: true } },
+    '/login':  { rateLimit: { perMinute: 10 }, session: { reqType: [ "guest", "unverified" ] } }
   }
 }
 
@@ -76,30 +72,16 @@ router.cerberus = {
 
 router.get( '/', async function (req, res) {
 
-  
-  const session = req.session
+  const { isLoggedIn, id, email, problem } = req.session
 
-  if ( session.type == 'none' ) {
-    const sessionCookie = encryptSession( defaultSession );
-    res.cookie( sessionCookieName, sessionCookie, { ...cookieOptions, maxAge: 300000 } )
-    return Response.ok( res, { isLoggedIn: false, id: 0, email: "guest", default: true  } )
+  if ( isLoggedIn ) {
+    return Response.ok( res, { isLoggedIn, id, email } )
   }
-  
 
-  try {
-    if ( session?.isLoggedIn ) {
-      return Response.ok( res, { isLoggedIn: true, id: session.id, email: session.email } )
-    }
-    else {
-      return Response.ok( res, { isLoggedIn: false } )
-    }
+  return Response.ok( res, {
+    isLoggedIn: false, id: 0, email: "guest", default: true, ...( problem === 'expired' && { expired: true } )
+  } )
 
-  }
-  catch( error ) {
-    info( "Error getting the session", 'WARNING' );
-    return Response.error( res, error, 500 )
-  }
-  
 })
 
 
@@ -142,13 +124,11 @@ router.post( '/login', async function (req, res) {
       }
 
       if ( record.email_verified && record.allowed ) {
-        const sessionCookie = encryptSession( { id: record.id, email: record.email, isLoggedIn: true, type: "user" } );
-        res.cookie( sessionCookieName, sessionCookie, { ...cookieOptions, maxAge: 86400000 } )
+        await startSession( res, { userid: record.id, type: 'user' } )
         return Response.ok( res, { isLoggedIn: true, id: record.id, email: record.email  } )
       }
       else {
-        const sessionCookie = encryptSession( { id: record.id, email: record.email, isLoggedIn: false, type: "unverified"} );
-        res.cookie( sessionCookieName, sessionCookie, { ...cookieOptions, maxAge: 600000 } )
+        await startSession( res, { userid: record.id, type: 'unverified' } )
 
         if ( ! record.email_verified ) {
           return Response.error( res, "Email unverified" )
@@ -174,9 +154,7 @@ router.post( '/login', async function (req, res) {
 
 router.post( '/logout', async function (req, res) {
 
-
-  //  const cookies = new Cookies( req.headers.cookie );
-  res.cookie( sessionCookieName, '', { ...cookieOptions, maxAge: 0 } )
+  await endSession( req, res )
   return Response.ok( res, {} )
 
 })

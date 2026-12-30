@@ -1,8 +1,19 @@
 import crypto from 'crypto'
-import { infoLogger as info } from '../lib/logger.js'
+import User from '../models/user.js'
+import Session from '../models/session.js'
 
 const algorithm = 'aes-256-gcm'
-const separator = ','
+
+const cookieName = process.env.SESSION_COOKIE_NAME
+const cookieSecure = process.env.COOKIE_SECURE === '1' || process.env.NODE_ENV === 'production'
+const cookieOptions = { sameSite: 'strict', httpOnly: true, secure: cookieSecure, path: '/' }
+
+const day = 24 * 60 * 60
+const lifetime = { user: 30 * day, unverified: 10 * 60 }
+// The browser keeps a login longer than it is valid. Otherwise an expired one would look like a first visit.
+const cookieLifetime = { user: 60 * day, unverified: 10 * 60 }
+
+const guest = { type: 'guest', id: 0, email: 'guest', isLoggedIn: false }
 
 function getSessionKey()
 {
@@ -19,58 +30,75 @@ function getSessionKey()
   return crypto.createHash( 'sha256' ).update( source, 'utf8' ).digest()
 }
 
-function encryptSession( { id, email, isLoggedIn, type } )
+function encrypt( text )
 {
-  const key = getSessionKey()
+  const iv = crypto.randomBytes( 12 )
+  const cipher = crypto.createCipheriv( algorithm, getSessionKey(), iv )
+  const encrypted = cipher.update( text, 'utf8', 'hex' ) + cipher.final( 'hex' )
+  return `${iv.toString( 'hex' )}.${cipher.getAuthTag().toString( 'hex' )}.${encrypted}`
+}
 
-  try
-  {
-    const text = [ id, email, isLoggedIn, type ].join( separator )
-    const iv = crypto.randomBytes(12)
-    const cipher = crypto.createCipheriv( algorithm, key, iv )
-    let encrypted = cipher.update( text, 'utf8', 'hex' )
-    encrypted += cipher.final( 'hex' )
-    const tag = cipher.getAuthTag().toString( 'hex' )
-
-    return `${iv.toString( 'hex' )}.${tag}.${encrypted}`
+// Undefined unless this program made it.
+function decrypt( cookie )
+{
+  const parts = /^([0-9a-f]{24})\.([0-9a-f]{32})\.([0-9a-f]+)$/.exec( cookie )
+  if ( !parts ) {
+    return undefined
   }
-  catch( error )
-  {
-    info( "Error occured encrypting session", 'WARNING' );
+
+  const [ iv, tag, text ] = parts.slice( 1 ).map( ( part ) => Buffer.from( part, 'hex' ) )
+  const decipher = crypto.createDecipheriv( algorithm, getSessionKey(), iv )
+  decipher.setAuthTag( tag )
+  try {
+    return decipher.update( text, undefined, 'utf8' ) + decipher.final( 'utf8' )
+  }
+  catch {
     return undefined
   }
 }
 
-function decryptSession( sessionCookie )
+// Everyone is a guest, a user, or unverified: the right password, but not confirmed or approved yet.
+// `problem` says why someone became a guest just now: 'none' (no cookie), 'expired' or 'invalid'.
+async function readSession( cookie )
 {
-  const key = getSessionKey()
-
-  try
-  {
-    const parts = sessionCookie.split( '.' )
-    if ( parts.length !== 3 ) {
-      throw new Error( 'Invalid session cookie format' )
-    }
-
-    const [ ivHex, tagHex, token ] = parts
-    const iv = Buffer.from( ivHex, 'hex' )
-    const tag = Buffer.from( tagHex, 'hex' )
-
-    const decipher = crypto.createDecipheriv( algorithm, key, iv )
-    decipher.setAuthTag( tag )
-    let decrypted = decipher.update( token, 'hex', 'utf8' )
-    decrypted += decipher.final( 'utf8' )
-    
-    const args = decrypted.split( separator )
-    return { id: args[0], email: args[1], isLoggedIn: args[2] == 'true', type: args[3] }
+  if ( !cookie ) {
+    return { ...guest, problem: 'none' }
   }
-  catch( error )
-  {
-    info( "Error occured decrypting session", 'WARNING' );
-    return undefined
+
+  const text = decrypt( cookie )
+  if ( text === undefined ) {
+    return { ...guest, problem: 'invalid' }
   }
+  if ( text === 'guest' ) {
+    return guest
+  }
+
+  const row = await Session.get( text )
+  const user = row && ( await User.get( { userid: row.user_id } ) ).rows[0]
+  if ( !user || ( row.type === 'user' && !( user.email_verified && user.allowed ) ) ) {
+    return { ...guest, problem: 'expired' }
+  }
+
+  return { type: row.type, id: user.id, email: user.email, isLoggedIn: row.type === 'user', key: text }
 }
 
+function setGuest( res )
+{
+  res.cookie( cookieName, encrypt( 'guest' ), cookieOptions )
+}
 
+async function startSession( res, { userid, type } )
+{
+  const id = await Session.create( { userid, type, seconds: lifetime[type] } )
+  res.cookie( cookieName, encrypt( id ), { ...cookieOptions, maxAge: cookieLifetime[type] * 1000 } )
+}
 
-export { encryptSession, decryptSession }
+async function endSession( req, res )
+{
+  if ( req.session?.key ) {
+    await Session.delete( req.session.key )
+  }
+  setGuest( res )
+}
+
+export { readSession, setGuest, startSession, endSession }

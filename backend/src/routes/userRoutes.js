@@ -1,20 +1,17 @@
 import 'dotenv/config'
 import express from 'express';
 const router = express.Router();
-import Cookies from 'universal-cookie'
 import crypto from 'crypto'
 import Response from '../lib/response.js'
 import { sendVerifyEmail, sendReviewingEmail, validateToken, sendPasswordReset, validateResetToken } from '../lib/verifyemail.js'
 import { infoLogger as info } from '../lib/logger.js'
-import { encryptSession } from '../lib/session.js'
+import { startSession, endSession } from '../lib/session.js'
 
 import User from '../models/user.js'
 import Token from '../models/token.js'
+import Session from '../models/session.js'
 import { createChallenge, verifyChallenge } from '../lib/altcha.js';
 
-const sessionCookieName = process.env.SESSION_COOKIE_NAME
-const cookieSecure = process.env.COOKIE_SECURE === '1' || process.env.NODE_ENV === 'production'
-const cookieOptions = { sameSite: 'strict', httpOnly: true, secure: cookieSecure, path: '/' }
 const pbkdf2Iterations = parseInt( process.env.PBKDF2_ITERATIONS || '600000', 10 )
 const resetMinDurationMs = parseInt( process.env.RESET_REQUEST_MIN_DURATION_MS || '300', 10 )
 const autoAllowEnabled = [ '1', 'true', 'yes', 'on' ].includes( `${process.env.AUTO_ALLOW_ENABLED || ''}`.toLowerCase() )
@@ -59,12 +56,13 @@ const shouldAutoAllow = ( email ) => {
 router.cerberus = {
   name: 'user',
   routes: {
-    '/verify/:token': { rateLimit: { perMinute: 4 },  session: { reqType: [ "none", "guest", "default", "unverified" ] } },
-    '/resend':        { rateLimit: { perMinute: 4 },  session: { reqType: [ "unverified", "default" ] } },
-    '/challenge':     { rateLimit: { perMinute: 4 },  session: { reqType: [ "default" ] } },
-    '/create':        { rateLimit: { perMinute: 4 },  session: { reqType: [ "default" ] }, captcha: { required: true, body: 'token' }  },
-    '/resetpassword': { rateLimit: { perMinute: 4 },  session: { reqType: [ "default" ] }, captcha: { required: true, body: 'token' }  },
-    '/resetchangepw': { rateLimit: { perMinute: 4 },  session: { reqType: [ "none", "guest", "default" ] }   }
+    // People open these two from an email, often without a cookie. The token in the link is the proof.
+    '/verify/:token': { rateLimit: { perMinute: 4 },  session: { reqType: [ "guest", "user", "unverified" ], withoutCookie: true } },
+    '/resetchangepw': { rateLimit: { perMinute: 4 },  session: { reqType: [ "guest", "user", "unverified" ], withoutCookie: true } },
+    '/resend':        { rateLimit: { perMinute: 4 },  session: { reqType: [ "unverified" ] } },
+    '/challenge':     { rateLimit: { perMinute: 4 },  session: { reqType: [ "guest", "unverified" ] } },
+    '/create':        { rateLimit: { perMinute: 4 },  session: { reqType: [ "guest", "unverified" ] }, captcha: { required: true, body: 'token' }  },
+    '/resetpassword': { rateLimit: { perMinute: 4 },  session: { reqType: [ "guest", "unverified" ] }, captcha: { required: true, body: 'token' }  }
   }
 }
 
@@ -184,8 +182,7 @@ router.post( '/create', async function (req, res) {
     }
 
     const user = { id: id, email: email, isLoggedIn: false };
-    const sessionCookie = encryptSession( user );
-  res.cookie( sessionCookieName, sessionCookie, { ...cookieOptions, maxAge: 60000 } )
+    await startSession( res, { userid: id, type: 'unverified' } )
     return Response.ok( res, { user: { ...user, verified: false } } )
 
   }
@@ -302,6 +299,11 @@ router.post( '/resetchangepw', async ( req, res ) => {
   try {
     await Token.delete( { userid: id } )
     await User.updatePwhash( { userid: t.userid, pwhash } )
+    // Whoever knew the old password, or copied a cookie, is out.
+    await Session.deleteAll( { userid: id } )
+    if ( `${req.session?.id}` === `${id}` ) {
+      await endSession( req, res )
+    }
   }
   catch( e ) {
     info( e, 'ERROR' )
